@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Latihan Mengisi Mandarin</title>
+  <style>
+    /* style.css (embedded) */
+    :root{--primary:#0b72ff;--ok:#138000;--wrong:#c91919}
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans',"Microsoft YaHei",sans-serif;margin:0;background:#f3f6fb;color:#111}
+    .wrap{max-width:900px;margin:24px auto;padding:18px;background:#fff;border-radius:10px;box-shadow:0 8px 30px rgba(19,24,32,0.06)}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px}
+    button{background:var(--primary);color:#fff;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.secondary{background:#6c757d}
+    .top-box{margin-top:18px;padding:12px;border-radius:8px;border:1px dashed #d0d7e6;background:#fbfdff}
+    .choices{display:flex;flex-wrap:wrap;gap:8px}
+    .choice{padding:8px 12px;border-radius:6px;background:#eef4ff;border:1px solid #d9e8ff;cursor:grab;user-select:none}
+    .choice.dragging{opacity:0.5}
+    .questions{margin-top:18px}
+    .q{padding:12px;border-radius:8px;border:1px solid #f0f2f6;margin-bottom:10px;background:#fff}
+    .q p{margin:0 0 8px}
+    .blank{min-width:90px;min-height:36px;padding:6px 8px;border-radius:6px;border:1px dashed #ccd6e6;background:#fbfbff;display:inline-flex;align-items:center;gap:6px}
+    .blank.empty{opacity:0.6}
+    .blank.correct{border-color:var(--ok);background:#ecfff0;color:var(--ok)}
+    .blank.wrong{border-color:var(--wrong);background:#fff0f0;color:var(--wrong)}
+    .choice.in-blank{cursor:grab}
+    .meta{display:flex;gap:10px;align-items:center;margin-top:10px}
+    .note{color:#666;font-size:13px}
+    .footer{display:flex;justify-content:space-between;align-items:center;margin-top:16px}
+    @media (max-width:700px){.wrap{margin:12px;padding:14px}.choice{padding:6px 10px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Latihan Mengisi — Mandarin</h1>
+      <div class="controls">
+        <button id="shuffleBtn">Selesai (acak ulang)</button>
+        <button id="checkBtn" class="secondary">Cek Jawaban</button>
+        <button id="resetBtn" class="secondary">Reset</button>
+      </div>
+    </header>
+
+    <div class="top-box">
+      <div class="note">Kotak pilihan (seret ke bagian garis bawah pada tiap soal). Pilihan akan diacak setiap tekan "Selesai (acak ulang)".</div>
+      <div id="choices" class="choices" style="margin-top:8px"></div>
+    </div>
+
+    <div id="questions" class="questions" aria-live="polite"></div>
+
+    <div class="footer">
+      <div class="note">Seret satu pilihan ke setiap garis kosong. Untuk mengembalikan pilihan, seret kembali ke kotak pilihan.</div>
+      <div id="scoreArea" style="font-weight:600"></div>
+    </div>
+  </div>
+
+  <script>
+    // script.js (embedded)
+    // Data soal: setiap objek berisi textBefore, textAfter, correctAnswer
+    const rawQuestions = [
+      {textBefore: '人类和黑猩猩是一家人,祖先是（', textAfter: '）的。', answer: '共同'},
+      {textBefore: '为了测量黑 猩猩的（', textAfter: '）究竟有多高', answer: '智慧'},
+      {textBefore: '孙中山先生亲自（', textAfter: '）集美为“中国和平学村', answer: '批准'},
+      {textBefore: '这时看到一望无际的大海，（', textAfter: '）更加高涨起来。', answer: '情绪'},
+      {textBefore: '为振兴侨居地的教育做出了积极的（', textAfter: ')。', answer: '贡献'},
+      {textBefore: '这给年轻的陈嘉庚留下了深刻难忘的（', textAfter: '）。', answer: '印象'},
+      {textBefore: '她来到一幅小房子前，（', textAfter: '）地喊道:“天哪!这房子旁边的花多美啊!”', answer: '惊讶'},
+      {textBefore: '能猫的四肢肩膀耳朵和（', textAfter: '）都是黑色的,其他地方都是白色的,十分有趣。', answer: '眼圈'},
+      {textBefore: '入仙参加完生白（', textAfter: '）后，说说笑笑，高高兴兴地来到东东海边。', answer: '宴会'},
+      {textBefore: '由于遭到（', textAfter: '）,它的数量正在逐年减少。', answer: '捕杀'},
+      {textBefore: '他写过一篇《关于猩猩的宣言》，要求给猩猩生存的（', textAfter: '）。', answer: '权利'},
+      {textBefore: '世界上很多著名科学家都在这篇（', textAfter: '）上签了名。', answer: '宣言'},
+      {textBefore: '他又将厦门大学无条件地（', textAfter: '）了政府,改私立为国立。', answer: '献给'},
+      {textBefore: '陈嘉庚不惜花费一切钱财和毕生的（', textAfter: '）。', answer: '心血'},
+      {textBefore: '家人的生活却十分（', textAfter: '）。', answer: '朴素'}
+    ];
+
+    // State
+    let questions = []; // will be shuffled order
+    let choices = []; // array of words for top box
+    let prevChoiceOrder = null;
+    let prevQuestionOrder = null;
+
+    // Helpers
+    function shuffleArray(a){
+      const arr = a.slice();
+      for(let i=arr.length-1;i>0;i--){
+        const j = Math.floor(Math.random()*(i+1));
+        [arr[i],arr[j]]=[arr[j],arr[i]];
+      }
+      return arr;
+    }
+
+    function ensureDifferentShuffle(newArr, prev){
+      if(!prev) return newArr;
+      // try up to 10 times
+      let tries=0;
+      while(newArr.join('|')===prev && tries<10){
+        newArr = shuffleArray(newArr);
+        tries++;
+      }
+      return newArr;
+    }
+
+    // Render functions
+    function renderChoices(){
+      const container = document.getElementById('choices');
+      container.innerHTML='';
+      choices.forEach((word, idx)=>{
+        const span = document.createElement('div');
+        span.className='choice';
+        span.draggable=true;
+        span.id = 'choice-'+idx;
+        span.textContent = word;
+        span.addEventListener('dragstart', ev=>{
+          ev.dataTransfer.setData('text/plain', span.id);
+          setTimeout(()=>span.classList.add('dragging'),0);
+        });
+        span.addEventListener('dragend', ()=>span.classList.remove('dragging'));
+        container.appendChild(span);
+      });
+    }
+
+    function renderQuestions(){
+      const qcont = document.getElementById('questions');
+      qcont.innerHTML='';
+      questions.forEach((q, qidx)=>{
+        const box = document.createElement('div');
+        box.className='q';
+
+        const p = document.createElement('p');
+        p.innerHTML = q.textBefore + '<span style="display:inline-block;width:8px"></span>' + q.textAfter.replace(/\n/g,'<br>');
+
+        // create blank element as drop target
+        const blank = document.createElement('div');
+        blank.className='blank empty';
+        blank.dataset.correct = q.answer;
+        blank.dataset.qindex = qidx;
+        blank.addEventListener('dragover', e=>e.preventDefault());
+        blank.addEventListener('drop', ev=>{
+          ev.preventDefault();
+          const id = ev.dataTransfer.getData('text/plain');
+          const dragged = document.getElementById(id);
+          if(!dragged) return;
+
+          // If blank already has a child choice, move it back to choices container
+          if(blank.firstChild){
+            moveChoiceToTop(blank.firstChild.textContent);
+          }
+
+          blank.textContent = '';
+          blank.appendChild(dragged);
+          dragged.classList.add('in-blank');
+
+          // mark blank as non-empty
+          blank.classList.remove('empty','correct','wrong');
+        });
+
+        // Allow dragging choice out of blank back to top
+        const topBox = document.getElementById('choices');
+        topBox.addEventListener('dragover', e=>e.preventDefault());
+        topBox.addEventListener('drop', ev=>{
+          ev.preventDefault();
+          const id = ev.dataTransfer.getData('text/plain');
+          const dragged = document.getElementById(id);
+          if(!dragged) return;
+          moveChoiceToTop(dragged.textContent);
+          // remove from any blank
+          if(dragged.parentElement && dragged.parentElement.classList.contains('blank')){
+            dragged.parentElement.textContent='';
+            dragged.parentElement.classList.add('empty');
+          }
+        });
+
+        // layout: show textBefore with blank inserted between
+        // We'll create a small wrapper showing before, blank, after
+        const line = document.createElement('div');
+        line.style.display='flex';
+        line.style.flexWrap='wrap';
+        line.style.alignItems='center';
+        line.style.gap='6px';
+
+        const beforeSpan = document.createElement('span');
+        beforeSpan.textContent = q.textBefore.replace('（','');
+        const afterSpan = document.createElement('span');
+        afterSpan.textContent = q.textAfter.replace('）','');
+
+        line.appendChild(beforeSpan);
+        line.appendChild(blank);
+        line.appendChild(afterSpan);
+
+        box.appendChild(line);
+        qcont.appendChild(box);
+      });
+    }
+
+    function moveChoiceToTop(word){
+      // create new choice element and append to top choices container
+      const idx = choices.indexOf(word);
+      // if already exists in top choices (due to duplicates) allow duplicates handling by adding new
+      const container = document.getElementById('choices');
+      const span = document.createElement('div');
+      span.className='choice';
+      span.draggable=true;
+      span.id = 'choice-'+Date.now()+Math.random().toString(36).slice(2,6);
+      span.textContent = word;
+      span.addEventListener('dragstart', ev=>{
+        ev.dataTransfer.setData('text/plain', span.id);
+        setTimeout(()=>span.classList.add('dragging'),0);
+      });
+      span.addEventListener('dragend', ()=>span.classList.remove('dragging'));
+      container.appendChild(span);
+    }
+
+    // Actions
+    function prepareNewRound(){
+      // shuffle question order and choices order; ensure different from previous
+      // Create a questions copy and shuffle
+      let qOrder = shuffleArray(rawQuestions.slice());
+      qOrder = ensureDifferentShuffle(qOrder.map(q=>q.textBefore+q.textAfter+q.answer), prevQuestionOrder).map(str=>{
+        // find matching object from rawQuestions by answer
+        const ans = str.match(/[^\u4e00-\u9fff]*(.+)$/) ? null : null;
+        return null; // not used this way; we'll simply shuffle and set prev later
+      });
+
+      // simpler: shuffle until order string differs
+      let qShuffled = shuffleArray(rawQuestions.slice());
+      const qKey = qShuffled.map(q=>q.answer).join('|');
+      if(prevQuestionOrder){
+        let tries=0;
+        while(qKey===prevQuestionOrder && tries<10){
+          qShuffled = shuffleArray(rawQuestions.slice());
+          tries++;
+        }
+      }
+      prevQuestionOrder = qShuffled.map(q=>q.answer).join('|');
+      questions = qShuffled.slice();
+
+      // choices list from all answers
+      let ch = rawQuestions.map(q=>q.answer);
+      ch = shuffleArray(ch);
+      if(prevChoiceOrder){
+        let tries=0;
+        while(ch.join('|')===prevChoiceOrder && tries<10){
+          ch = shuffleArray(ch);
+          tries++;
+        }
+      }
+      prevChoiceOrder = ch.join('|');
+      choices = ch.slice();
+
+      renderChoices();
+      renderQuestions();
+      document.getElementById('scoreArea').textContent = '';
+    }
+
+    function checkAnswers(){
+      const blanks = Array.from(document.querySelectorAll('.blank'));
+      let correctCount=0;
+      blanks.forEach(blank=>{
+        const expected = blank.dataset.correct;
+        const child = blank.firstChild;
+        const given = child ? child.textContent : '';
+        if(given === expected){
+          blank.classList.remove('empty');
+          blank.classList.add('correct');
+          correctCount++;
+        } else {
+          blank.classList.remove('correct');
+          blank.classList.add('wrong');
+        }
+      });
+      document.getElementById('scoreArea').textContent = `Benar: ${correctCount} / ${blanks.length}`;
+    }
+
+    function resetAll(){
+      // clear top choices and blanks, then prepare new round with same order
+      prepareNewRound();
+    }
+
+    // Event bindings
+    document.getElementById('shuffleBtn').addEventListener('click', prepareNewRound);
+    document.getElementById('checkBtn').addEventListener('click', checkAnswers);
+    document.getElementById('resetBtn').addEventListener('click', resetAll);
+
+    // Initialize
+    prepareNewRound();
+  </script>
+</body>
+</html>
